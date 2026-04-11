@@ -94,6 +94,27 @@ def sort_entries(entries, sort_type, reverse=None):
     return sorted(entries, key=key, reverse=reverse)
 
 
+IMAGE_EXTS = {
+    '.bmp', '.png', '.jpg', '.jpeg', '.gif', '.webp', '.avif',
+    '.tiff', '.tif', '.heic', '.heif', '.ico', '.jp2',
+    '.pbm', '.pgm', '.ppm',
+}
+
+
+def show_image_sixel(path):
+    if path.suffix.lower() not in IMAGE_EXTS:
+        return False
+    try:
+        subprocess.run(
+            ["convert", str(path), "-geometry", "800x480", "sixel:-"],
+            check=False,
+        )
+    except FileNotFoundError:
+        return False
+    print()
+    return True
+
+
 def list_archive_entries(path):
     name = path.name.lower()
     try:
@@ -304,15 +325,16 @@ def clean_loop(path, destination, min_size=0, sort_type='added', reverse=None):
         if min_size and path_size(subpath) < min_size:
             continue
 
-        foreground_color = Fore.LIGHTBLUE_EX if subpath.is_dir() else Fore.GREEN
-
-        print(foreground_color + str(subpath.name) + Style.RESET_ALL)
-
         if not subpath.is_dir():
+            show_image_sixel(subpath)
             preview = archive_preview(subpath)
             if preview:
                 for line in preview:
                     print(Fore.LIGHTBLACK_EX + ': ' + line + Style.RESET_ALL)
+
+        foreground_color = Fore.LIGHTBLUE_EX if subpath.is_dir() else Fore.GREEN
+
+        print(foreground_color + str(subpath.name) + Style.RESET_ALL)
 
         while True:
             response, tail = ask_for_choices([
