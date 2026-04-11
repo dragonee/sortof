@@ -20,9 +20,17 @@ from collections import namedtuple
 from colorama import init, Fore, Style
 from Foundation import NSURL, NSURLAddedToDirectoryDateKey
 
+import json
+import os
 import re
+import select
+import socket
 import subprocess
+import sys
 import tarfile
+import termios
+import time
+import tty
 import zipfile
 
 VERSION="1.0"
@@ -232,6 +240,82 @@ def archive_preview(path):
     return format_archive_preview(top_dirs, top_files)
 
 
+MEDIA_EXTS = {
+    '.mp3', '.m4a', '.flac', '.wav', '.ogg', '.oga', '.opus', '.aac',
+    '.wma', '.aiff', '.aif', '.ape', '.alac',
+    '.mp4', '.mkv', '.avi', '.mov', '.webm', '.m4v', '.wmv', '.flv',
+    '.mpg', '.mpeg', '.ts', '.3gp',
+}
+
+
+def mpv_send(sock_path, command):
+    try:
+        s = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
+        s.connect(sock_path)
+        s.sendall((json.dumps({"command": command}) + "\n").encode())
+        s.close()
+    except OSError:
+        pass
+
+
+def play_media(path):
+    sock_path = "/tmp/sortof-mpv-{}.sock".format(os.getpid())
+    try:
+        os.unlink(sock_path)
+    except FileNotFoundError:
+        pass
+
+    try:
+        proc = subprocess.Popen(
+            ["mpv", "--no-video", "--really-quiet",
+             "--input-ipc-server={}".format(sock_path), str(path)],
+            stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
+        )
+    except FileNotFoundError:
+        print("mpv not found — install with: brew install mpv")
+        return
+
+    for _ in range(50):
+        if os.path.exists(sock_path):
+            break
+        time.sleep(0.05)
+
+    print(Fore.LIGHTBLACK_EX + "playing: f/n = +10s, x/esc = stop" + Style.RESET_ALL)
+
+    fd = sys.stdin.fileno()
+    old_attrs = termios.tcgetattr(fd)
+    try:
+        tty.setcbreak(fd)
+        while select.select([sys.stdin], [], [], 0)[0]:
+            sys.stdin.read(1)
+        while proc.poll() is None:
+            r, _, _ = select.select([sys.stdin], [], [], 0.1)
+            if not r:
+                continue
+            ch = sys.stdin.read(1)
+            if ch == '\x1b':
+                if select.select([sys.stdin], [], [], 0.01)[0]:
+                    sys.stdin.read(2)
+                    continue
+                mpv_send(sock_path, ["quit"])
+                break
+            if ch in ('x', 'X'):
+                mpv_send(sock_path, ["quit"])
+                break
+            if ch in ('f', 'n', 'F', 'N'):
+                mpv_send(sock_path, ["seek", 10])
+    finally:
+        termios.tcsetattr(fd, termios.TCSADRAIN, old_attrs)
+        try:
+            proc.wait(timeout=2)
+        except subprocess.TimeoutExpired:
+            proc.kill()
+        try:
+            os.unlink(sock_path)
+        except FileNotFoundError:
+            pass
+
+
 def input_until_valid(
     prompt,
     message,
@@ -336,17 +420,26 @@ def clean_loop(path, destination, min_size=0, sort_type='added', reverse=None):
 
         print(foreground_color + str(subpath.name) + Style.RESET_ALL)
 
+        choices = [
+            Choice("skip", "Go to the next item"),
+            Choice("move", "Move to other directory"),
+            Choice("open", "Open the file"),
+            Choice("create", "Create a directory and then move"),
+        ]
+        if not subpath.is_dir() and subpath.suffix.lower() in MEDIA_EXTS:
+            choices.insert(3, Choice("play", "Preview audio with mpv"))
+
+        default_choice = "play" if any(c.name == "play" for c in choices) else "open"
+
         while True:
-            response, tail = ask_for_choices([
-                Choice("skip", "Go to the next item"),
-                Choice("move", "Move to other directory"),
-                Choice("open", "Open the file"),
-                Choice("create", "Create a directory and then move"),
-            ], default="open")
+            response, tail = ask_for_choices(choices, default=default_choice)
 
             if response == "skip":
                 break
-            
+
+            if response == "play":
+                play_media(subpath)
+
             if response == "move":
                 directory, _ = ask_for_choices(move_choices, case_sensitive=False, read=tail)
 
