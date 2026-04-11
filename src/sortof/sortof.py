@@ -110,13 +110,19 @@ IMAGE_EXTS = {
 
 
 def show_image_sixel(path):
-    if path.suffix.lower() not in IMAGE_EXTS:
+    suffix = path.suffix.lower()
+    if suffix == '.pdf':
+        args = [
+            "convert", "-density", "150",
+            "-background", "white", "-alpha", "remove", "-alpha", "off",
+            "{}[0]".format(path), "-geometry", "800x480", "sixel:-",
+        ]
+    elif suffix in IMAGE_EXTS:
+        args = ["convert", str(path), "-geometry", "800x480", "sixel:-"]
+    else:
         return False
     try:
-        subprocess.run(
-            ["convert", str(path), "-geometry", "800x480", "sixel:-"],
-            check=False,
-        )
+        subprocess.run(args, check=False)
     except FileNotFoundError:
         return False
     print()
