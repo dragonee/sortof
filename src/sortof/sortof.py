@@ -36,6 +36,17 @@ def parse_size(s):
 
     return int(float(match.group(1)) * SIZE_UNITS[(match.group(2) or 'B').upper()])
 
+
+def path_size(path):
+    if path.is_file():
+        return path.stat().st_size
+
+    result = subprocess.run(
+        ["du", "-sk", str(path)],
+        capture_output=True, text=True, check=True,
+    )
+    return int(result.stdout.split()[0]) * 1024
+
 def input_until_valid(
     prompt,
     message,
@@ -125,7 +136,7 @@ def clean_loop(path, destination, min_size=0):
 
 
     for subpath in p.iterdir():
-        if subpath.is_file() and subpath.stat().st_size < min_size:
+        if min_size and path_size(subpath) < min_size:
             continue
 
         foreground_color = Fore.LIGHTBLUE_EX if subpath.is_dir() else Fore.GREEN
