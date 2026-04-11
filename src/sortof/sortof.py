@@ -3,7 +3,7 @@
 Clean up some files.
 
 Usage:
-    sortof [options] PATH DESTINATION
+    sortof [options] PATH DESTINATION [PATTERN]
 
 Options:
     -h, --help              Display this message.
@@ -12,6 +12,9 @@ Options:
     -s TYPE, --sort TYPE    Sort by TYPE: added (default), modified, created, name.
     --asc                   Sort in ascending order.
     --desc                  Sort in descending order.
+
+PATTERN is an optional case-insensitive fnmatch glob (e.g. '*.jpg') that
+restricts which entries are shown.
 """
 
 from docopt import docopt
@@ -20,6 +23,7 @@ from collections import namedtuple
 from colorama import init, Fore, Style
 from Foundation import NSURL, NSURLAddedToDirectoryDateKey
 
+import fnmatch
 import json
 import os
 import re
@@ -609,7 +613,7 @@ def ask_for_choices(choices, case_sensitive=True, read="", default=None):
                 return (choice.name, s[1:])
 
 
-def clean_loop(path, destination, min_size=0, sort_type='added', reverse=None):
+def clean_loop(path, destination, min_size=0, sort_type='added', reverse=None, pattern=None):
     p = Path(path)
 
     dest = Path(destination)
@@ -626,7 +630,11 @@ def clean_loop(path, destination, min_size=0, sort_type='added', reverse=None):
             Choice(subdest.name)
         )
 
-    entries = sort_entries(p.iterdir(), sort_type, reverse=reverse)
+    entries = p.iterdir()
+    if pattern:
+        pat = pattern.lower()
+        entries = (e for e in entries if fnmatch.fnmatchcase(e.name.lower(), pat))
+    entries = sort_entries(entries, sort_type, reverse=reverse)
 
     for subpath in entries:
         if min_size and path_size(subpath) < min_size:
@@ -708,6 +716,7 @@ def main():
         clean_loop(
             arguments['PATH'], arguments['DESTINATION'],
             min_size=min_size, sort_type=sort_type, reverse=reverse,
+            pattern=arguments['PATTERN'],
         )
     except KeyboardInterrupt:
         print("")
