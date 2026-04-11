@@ -6,8 +6,9 @@ Usage:
     sortof [options] PATH DESTINATION
 
 Options:
-    -h, --help      Display this message.
-    --version       Show version information.
+    -h, --help              Display this message.
+    --version               Show version information.
+    -s SIZE, --size SIZE    Skip files smaller than SIZE (e.g. 5B, 1k, 2 M, 3 GiB).
 """
 
 from docopt import docopt
@@ -15,9 +16,25 @@ from pathlib import Path
 from collections import namedtuple
 from colorama import init, Fore, Style
 
+import re
 import subprocess
 
 VERSION="1.0"
+
+SIZE_UNITS = {
+    'B': 1,
+    'K': 1000, 'KB': 1000, 'KIB': 1024,
+    'M': 1000**2, 'MB': 1000**2, 'MIB': 1024**2,
+    'G': 1000**3, 'GB': 1000**3, 'GIB': 1024**3,
+    'T': 1000**4, 'TB': 1000**4, 'TIB': 1024**4,
+}
+
+def parse_size(s):
+    match = re.match(r'^\s*(\d+(?:\.\d+)?)\s*([KMGT]i?B?|B)?\s*$', s, re.IGNORECASE)
+    if not match:
+        raise ValueError("Invalid size: {}".format(s))
+
+    return int(float(match.group(1)) * SIZE_UNITS[(match.group(2) or 'B').upper()])
 
 def input_until_valid(
     prompt,
@@ -89,7 +106,7 @@ def ask_for_choices(choices, case_sensitive=True, read="", default=None):
                 return (choice.name, s[1:])
 
 
-def clean_loop(path, destination):
+def clean_loop(path, destination, min_size=0):
     p = Path(path)
 
     dest = Path(destination)
@@ -108,6 +125,9 @@ def clean_loop(path, destination):
 
 
     for subpath in p.iterdir():
+        if subpath.is_file() and subpath.stat().st_size < min_size:
+            continue
+
         foreground_color = Fore.LIGHTBLUE_EX if subpath.is_dir() else Fore.GREEN
 
         print(foreground_color + str(subpath.name) + Style.RESET_ALL)
@@ -154,8 +174,10 @@ def main():
 
     arguments = docopt(__doc__, version=VERSION)
 
+    min_size = parse_size(arguments['--size']) if arguments['--size'] else 0
+
     try:
-        clean_loop(arguments['PATH'], arguments['DESTINATION'])
+        clean_loop(arguments['PATH'], arguments['DESTINATION'], min_size=min_size)
     except KeyboardInterrupt:
         print("")
 
