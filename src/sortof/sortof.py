@@ -718,7 +718,7 @@ def main():
             min_size=min_size, sort_type=sort_type, reverse=reverse,
             pattern=arguments['PATTERN'],
         )
-    except KeyboardInterrupt:
+    except (KeyboardInterrupt, EOFError):
         print("")
 
     p = Path(arguments['PATH'])
