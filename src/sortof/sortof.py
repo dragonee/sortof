@@ -8,13 +8,17 @@ Usage:
 Options:
     -h, --help              Display this message.
     --version               Show version information.
-    -s SIZE, --size SIZE    Skip files smaller than SIZE (e.g. 5B, 1k, 2 M, 3 GiB).
+    -S SIZE, --size SIZE    Skip files smaller than SIZE (e.g. 5B, 1k, 2 M, 3 GiB).
+    -s TYPE, --sort TYPE    Sort by TYPE: added (default), modified, created, name.
+    --asc                   Sort in ascending order.
+    --desc                  Sort in descending order.
 """
 
 from docopt import docopt
 from pathlib import Path
 from collections import namedtuple
 from colorama import init, Fore, Style
+from Foundation import NSURL, NSURLAddedToDirectoryDateKey
 
 import re
 import subprocess
@@ -48,6 +52,46 @@ def path_size(path):
         capture_output=True, text=True, check=True,
     )
     return int(result.stdout.split()[0]) * 1024
+
+
+SORT_TYPES = {
+    'a': 'added', 'add': 'added', 'added': 'added',
+    'm': 'modified', 'mod': 'modified', 'modified': 'modified',
+    'c': 'created', 'created': 'created',
+    'name': 'name', 'alpha': 'name', 'alphabetical': 'name',
+}
+
+
+def parse_sort(s):
+    key = s.lower()
+    if key not in SORT_TYPES:
+        raise ValueError("Invalid sort type: {}".format(s))
+    return SORT_TYPES[key]
+
+
+def date_added(path):
+    url = NSURL.fileURLWithPath_(str(path))
+    success, value, _ = url.getResourceValue_forKey_error_(
+        None, NSURLAddedToDirectoryDateKey, None
+    )
+    if success and value is not None:
+        return value.timeIntervalSince1970()
+    return 0.0
+
+
+SORT_KEYS = {
+    'name': (lambda p: p.name.lower(), False),
+    'modified': (lambda p: p.stat().st_mtime, True),
+    'created': (lambda p: p.stat().st_birthtime, True),
+    'added': (date_added, True),
+}
+
+
+def sort_entries(entries, sort_type, reverse=None):
+    key, default_reverse = SORT_KEYS[sort_type]
+    if reverse is None:
+        reverse = default_reverse
+    return sorted(entries, key=key, reverse=reverse)
 
 
 def list_archive_entries(path):
@@ -237,7 +281,7 @@ def ask_for_choices(choices, case_sensitive=True, read="", default=None):
                 return (choice.name, s[1:])
 
 
-def clean_loop(path, destination, min_size=0):
+def clean_loop(path, destination, min_size=0, sort_type='added', reverse=None):
     p = Path(path)
 
     dest = Path(destination)
@@ -249,13 +293,14 @@ def clean_loop(path, destination, min_size=0):
     for subdest in dest.iterdir():
         if not subdest.is_dir():
             continue
-        
+
         move_choices.append(
             Choice(subdest.name)
         )
 
+    entries = sort_entries(p.iterdir(), sort_type, reverse=reverse)
 
-    for subpath in p.iterdir():
+    for subpath in entries:
         if min_size and path_size(subpath) < min_size:
             continue
 
@@ -312,9 +357,19 @@ def main():
     arguments = docopt(__doc__, version=VERSION)
 
     min_size = parse_size(arguments['--size']) if arguments['--size'] else 0
+    sort_type = parse_sort(arguments['--sort']) if arguments['--sort'] else 'added'
+
+    reverse = None
+    if arguments['--asc']:
+        reverse = False
+    elif arguments['--desc']:
+        reverse = True
 
     try:
-        clean_loop(arguments['PATH'], arguments['DESTINATION'], min_size=min_size)
+        clean_loop(
+            arguments['PATH'], arguments['DESTINATION'],
+            min_size=min_size, sort_type=sort_type, reverse=reverse,
+        )
     except KeyboardInterrupt:
         print("")
 

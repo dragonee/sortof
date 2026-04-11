@@ -13,7 +13,7 @@ setup(
     ],
     packages=('sortof', ),
     package_dir={'': 'src'},
-    install_requires=['docopt', 'colorama'],
+    install_requires=['docopt', 'colorama', 'pyobjc-framework-Cocoa'],
     python_requires='>=3',
     entry_points={
         'console_scripts': [
