@@ -2,7 +2,7 @@
 
 In my 15-year career, even when I shifted more into managerial roles, I've never strayed from keeping my technical skills clean and sharp. That gives me immense benefits. From being able to better understand my business to offering more competitive advantage to our customers, working with code still gives me pleasure.
 
-Particularly I'm a proponent of coding kata – small coding exercises that help one develop better understanding of underlying concepts and rules that govern the programming discipline. In the spare time I have, these are concise enough for me to work on and not be distracted by the present day challenges of running a software development company.
+Particularly, I'm a proponent of coding kata – small coding exercises that help one develop a better understanding of underlying concepts and rules that govern the programming discipline. In the spare time I have, these are concise enough for me to work on and not be distracted by the present-day challenges of running a software development company.
 
 I developed something akin to a twist on the concept of katas. My approach here is to focus on the real problems I have in my work and develop small, beautiful solutions to them. It gives these experiences meaning usually not found in the abstract coding examples found in informatics olympiads or sites such as codewars.
 
@@ -10,7 +10,7 @@ And here's a series of articles that connects programming, math and a problem I 
 
 ## Problem statement
 
-Each computer I have tends to grow its Downloads folder to immense size in a matter of a year or so, and sorting them by hand is a really cumbersome process. When you have about 3000 files in one directory and your Linux distribution file navigator has a problem just to scroll through them, you are in a bind.
+Each computer I have tends to grow its Downloads folder to an immense size in a matter of a year or so, and sorting them by hand is a really cumbersome process. When you have about 3000 files in one directory and your Linux distribution file navigator has a problem just to scroll through them, you are in a bind.
 
 I solved that problem by writing a tool that:
 
@@ -20,15 +20,15 @@ I solved that problem by writing a tool that:
 4. Moves the file to the chosen subdirectory which I'll call target directory from now on
 5. Returns to step 1 until there are no more files in the source directory
 
-There are few specific requirements for this tool:
+There are a few specific requirements for this tool:
 
 1. Console-based – no drag and drop if possible
 2. Keyboard-based – minimize the number of keystrokes to achieve the task
-3. Easy to start, even easier to stop – no one has the strength and time to do the sorting in one seating, so exiting the program and starting it one more time should put me in the same place as when I left.
+3. Easy to start, even easier to stop – no one has the strength and time to do the sorting in one sitting, so exiting the program and starting it one more time should put me in the same place as when I left.
 
 ## Code analysis
 
-The starting point for this article is a first working version of the tool. I tested it on my 3000-files Downloads folder and the sorting was a breeze. I've chipped away 100 or 200 files at time and in a week or two had every file sorted.
+The starting point for this article is a first working version of the tool. I tested it on my 3000-files Downloads folder and the sorting was a breeze. I've chipped away 100 or 200 files at a time and in a week or two had every file sorted.
 
 The code is here: https://github.com/dragonee/sortof/blob/a8ab8cbd42f62a36af9804d54e35be70090ae734/src/sortof/sortof.py
 
@@ -36,11 +36,11 @@ The code is here: https://github.com/dragonee/sortof/blob/a8ab8cbd42f62a36af9804
 Let's discuss the code structure quickly.
 
 1. `input_until_valid` is a helper function that asks for input until a validator passes
-2. `ask_for_choices` is a helper function gets a list of `Choice(name, description)` tuples and asks until a valid choice is presented
+2. `ask_for_choices` is a helper function that gets a list of `Choice(name, description)` tuples and asks until a valid choice is presented
 3. `clean_loop` is a main program function that iterates through all files and presents a choice for each one of them, presents available options and moves files to destination directories. There are four options:
    1. `skip` – can't decide now. Useful for sound or movies among others.
    2. `move` – perform move action:
-      - another `ask_for_choices` asks to determine which target to move the directory to
+      - another `ask_for_choices` asks to determine which target to move the file to
    3. `open` – open the file using the system's `open` command. This choice is different from other ones as it stays at the current file until another command is entered.
    4. `create` – create a new directory. That way you can manipulate the set of available target directories from within the program. That's the only side effect apart from the file being moved into another directory.
 
@@ -65,7 +65,7 @@ d.jpg
 (env) dragonee@airi ~/Kod/sortof (main) $
 ```
 
-There are some quirks in the code as well that didn't bother me too much to fix them. For example, if there's two target directories starting with the same letter, let's say `Docs` and `Datafiles` the program won't notify that the `md` command is ambiguous.
+There are some quirks in the code as well that didn't bother me too much to fix them. For example, if there are two target directories starting with the same letter, let's say `Docs` and `Datafiles`, the program won't notify that the `md` command is ambiguous.
 
 As you can see, the `mt` command is a compound command, which means `move to Text` directory. That's how I minimized the number of keystrokes required to work with the tool and it's very handy indeed.
 
@@ -73,7 +73,7 @@ A keen reader would also notice that there's no `delete` option. I tend to keep 
 
 ## A problem
 
-Once every few hundred files I make a mistake. An `mp` instead of `mt` places requires me to stop my work, find the file in the target directory and move it back to the source directory. That's not optimal.
+Once every few hundred files I make a mistake. An `mp` instead of `mt` requires me to stop my work, find the file in the target directory and move it back to the source directory. That's not optimal.
 
 A solution to this problem would be to implement an undo function. There are two ways to do this:
 
@@ -97,7 +97,7 @@ Formally, a group G is defined by the tuple (S, ·), where S is a set of group e
 3. For every element a, there's an inverse element a^-1 such that a · a^-1 = e
 4. The set S is closed under the operation ·, so that \forall a, b \in S a · b \in S
 
-These axioms might seem abstract at a glance, but they describe a profound algebraical structure. A group describes an operation that you can apply to any of the elements from a set, and you can apply this operation again and again, because no matter what, you are going to stay in the set. There's no risk you'll end up with a result where there's no turning back, because the operation is defined on all elements in this set. As an added bonus, all operations are reversible, so you always can come back to a place you started by applying the inverse elements operations in reverse order.
+These axioms might seem abstract at a glance, but they describe a profound algebraic structure. A group describes an operation that you can apply to any of the elements from a set, and you can apply this operation again and again, because no matter what, you are going to stay in the set. There's no risk you'll end up with a result where there's no turning back, because the operation is defined on all elements in this set. As an added bonus, all operations are reversible, so you can always come back to a place you started by applying the inverse elements operations in reverse order.
 
 When it comes to programming, if we can conceptualize something as a group, we are safe to assume that applying a group operation over and over again never leads us to undefined behavior. There are more advantages to it, but that's what I'll leave for the next sections of this article.
 
@@ -105,13 +105,13 @@ When it comes to programming, if we can conceptualize something as a group, we a
 
 However, in its current shape the `sortof` program looks nothing like a group. Even before trying to formalize the way it works as a group, we face a problem straight away.
 
-The program is able to move files only from the source directory to target directories. Because I designed the program to favor the source directory as the only one to perform moves from, the algorithm is one-sided and there's no inverse elements to a move command and as such, no undo mechanism is present.
+The program is able to move files only from the source directory to target directories. Because I designed the program to favor the source directory as the only one to perform moves from, the algorithm is one-sided and there are no inverse elements to a move command and as such, no undo mechanism is present.
 
 Another problem is that it's not clear what the group acts on. Before I introduce the group action definition, we can intuitively understand that our move commands act on a subset of our filesystem, allowing us to use `rename` syscall to move files around. 
 
-However, the way the program is written, we face another problem. With each move performed, the set of files in the source directory gets smaller by one. If we define the set files currently available in the directory as a structure our group action acts upon, then each time we perform a move, the set changes. As the file moved is no longer in the set, no undo is possible this way.
+However, the way the program is written, we face another problem. With each move performed, the set of files in the source directory gets smaller by one. If we define the set of files currently available in the directory as a structure our group action acts upon, then each time we perform a move, the set changes. As the file moved is no longer in the set, no undo is possible this way.
 
-To address these issues, we need to change the way we're thinking about the problem. The group definition forces us to find such set S so that a file moved away from A won't be invalid.
+To address these issues, we need to change the way we're thinking about the problem. The group definition forces us to find such a set S that a file moved away from A won't be invalid.
 
 ## Defining the set S
 
