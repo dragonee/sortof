@@ -25,8 +25,9 @@ def show_image_sixel(path):
     if suffix == '.pdf':
         args = [
             "magick", "-density", "150",
+            "{}[0]".format(path),
             "-background", "white", "-alpha", "remove", "-alpha", "off",
-            "{}[0]".format(path), "-geometry", "800x480", "sixel:-",
+            "-geometry", "800x480", "sixel:-",
         ]
     elif suffix in IMAGE_EXTS:
         args = ["magick", str(path), "-geometry", "800x480", "sixel:-"]
