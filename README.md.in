@@ -127,6 +127,10 @@ The entire tool lives in a single file, `src/sortof/sortof.py`, which is
 deliberately kept dependency-light and script-like so it is easy to read
 and hack on.
 
+## Articles
+
+- [Implementing Undo with Python and Group Theory](undo-with-group-theory.md)
+
 ## Copyright
 
 Copyright © Michał Moroz \<michal@makimo.pl\>. Released under the MIT
