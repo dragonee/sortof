@@ -19,13 +19,16 @@ restricts which entries are shown.
 
 from docopt import docopt
 from pathlib import Path
-from colorama import init
+from colorama import init, Fore, Style
 from Foundation import NSURL, NSURLAddedToDirectoryDateKey
+
+from collections import deque
 
 import fnmatch
 import re
 import subprocess
 
+from .moves import Move, compose, invert, perform
 from .previews import print_preview, decorate_choices_with_media_player, play_media
 from .ui import Choice, ask_for_choices, input_until_valid
 
@@ -119,55 +122,102 @@ def clean_loop(path, destination, min_size=0, sort_type='added', reverse=None, p
     if pattern:
         pat = pattern.lower()
         entries = (e for e in entries if fnmatch.fnmatchcase(e.name.lower(), pat))
-    entries = sort_entries(entries, sort_type, reverse=reverse)
+    entries = deque(sort_entries(entries, sort_type, reverse=reverse))
 
-    for subpath in entries:
-        if min_size and path_size(subpath) < min_size:
-            continue
+    pending = []
 
-        print_preview(subpath)
+    try:
+        while entries:
+            subpath = entries.popleft()
 
-        choices = [
-            Choice("skip", "Go to the next item"),
-            Choice("move", "Move to other directory"),
-            Choice("open", "Open the file"),
-            Choice("create", "Create a directory and then move"),
-        ]
-        default_choice, choices = decorate_choices_with_media_player(subpath, choices)
+            if min_size and path_size(subpath) < min_size:
+                continue
 
-        while True:
-            response, tail = ask_for_choices(choices, default=default_choice)
+            print_preview(subpath)
 
-            if response == "skip":
-                break
+            while True:
+                choices = [
+                    Choice("skip", "Go to the next item"),
+                    Choice("move", "Move to other directory"),
+                    Choice("open", "Open the file"),
+                    Choice("create", "Create a directory and then move"),
+                ]
+                default_choice, choices = decorate_choices_with_media_player(subpath, choices)
+                if pending:
+                    choices.append(Choice("undo", "Undo a recent move (u, u1-9)"))
+                    choices.append(Choice("apply", "Apply all pending moves"))
 
-            if response == "play":
-                play_media(subpath)
+                response, tail = ask_for_choices(choices, default=default_choice)
 
-            if response == "move":
-                directory, _ = ask_for_choices(move_choices, case_sensitive=False, read=tail)
+                if response == "skip":
+                    break
 
-                if directory == '!':
+                if response == "play":
+                    play_media(subpath)
                     continue
 
-                subpath.rename(dest/directory/subpath.name)
-                break
+                if response == "move":
+                    directory, _ = ask_for_choices(move_choices, case_sensitive=False, read=tail)
 
-            if response == "open":
-                subprocess.Popen(["open", subpath], start_new_session=True)
+                    if directory == '!':
+                        continue
 
-            if response == "create":
-                directory = input_until_valid("mkdir: ", "Input new directory name")
+                    pending = compose(pending, [Move(subpath.name, p, dest / directory)])
+                    print(Fore.YELLOW + "  -> {} ({} pending)".format(directory, len(pending)) + Style.RESET_ALL)
+                    break
 
-                new_dir = dest/directory
-                new_dir.mkdir(exist_ok=True)
-                subpath.rename(new_dir/subpath.name)
+                if response == "open":
+                    subprocess.Popen(["open", subpath], start_new_session=True)
+                    continue
 
-                move_choices.append(
-                    Choice(new_dir.name)
-                )
+                if response == "create":
+                    directory = input_until_valid("mkdir: ", "Input new directory name")
 
-                break
+                    new_dir = dest / directory
+
+                    pending = compose(pending, [Move(subpath.name, p, new_dir)])
+                    move_choices.append(Choice(new_dir.name))
+                    print(Fore.YELLOW + "  -> {} ({} pending)".format(directory, len(pending)) + Style.RESET_ALL)
+                    break
+
+                if response == "undo":
+                    n = len(pending)
+                    idx = n - 1
+                    if tail and tail.isdigit():
+                        i = int(tail)
+                        if 1 <= i <= n:
+                            idx = n - i
+                    target = pending[idx]
+                    pending = compose(pending, invert(pending[idx:idx + 1]))
+                    entries.appendleft(target.src / target.name)
+                    print(Fore.YELLOW + "  undone: {} -> {} ({} pending)".format(
+                        target.name, target.dst.name, len(pending)
+                    ) + Style.RESET_ALL)
+                    break
+
+                if response == "apply":
+                    perform(pending)
+                    print(Fore.YELLOW + "  applied {} move(s)".format(len(pending)) + Style.RESET_ALL)
+                    pending = []
+                    continue
+
+    except (KeyboardInterrupt, EOFError):
+        print("")
+
+    if pending:
+        print("{} pending move(s):".format(len(pending)))
+        for i, m in enumerate(pending, 1):
+            print("  {}. {} -> {}".format(i, m.name, m.dst.name))
+        try:
+            response, _ = ask_for_choices([
+                Choice("apply", "Apply pending moves"),
+                Choice("discard", "Discard pending moves"),
+            ])
+            if response == "apply":
+                perform(pending)
+                print("Applied {} move(s).".format(len(pending)))
+        except (KeyboardInterrupt, EOFError):
+            print("")
 
 
 def main():
