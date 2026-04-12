@@ -319,6 +319,31 @@ On exit, if any moves remain pending, the program offers a final choice:
 
 A second Ctrl-C discards silently.
 
+## A subtlety in undo numbering
+
+There's one trade-off worth noting. The undo command uses positional indexing into the `pending` list – `u1` undoes the last move, `u2` the second-to-last, and so on. But because `compose` eagerly reduces after every operation, undoing a move doesn't just remove one entry – it can collapse others too.
+
+Consider pending moves:
+
+```
+1. a.txt -> Images
+2. b.txt -> Text
+3. c.txt -> Docs
+```
+
+After `u2` (undo b.txt → Text), pending becomes:
+
+```
+1. a.txt -> Images
+2. c.txt -> Docs
+```
+
+What was `u3` is now `u2`. The numbering shifts. In the more interesting case – if undoing a move creates a cycle with another move for the same filename – `reduce` could collapse additional entries, shrinking the list by more than one.
+
+This is a direct consequence of the eager reduction strategy. Because `pending` is always in reduced form, the indices reflect the *current* algebraic state, not the *historical* order of commands. The same property that makes undo elegant – one operation, no bookkeeping – means the user's mental map of "u2 means that file" can be invalidated by a preceding undo.
+
+For a tool where undo depth rarely exceeds two or three moves, this is acceptable. Printing the updated pending list after each undo would make the new numbering immediately visible. A more involved solution – stable labels instead of positional indices – would eliminate the problem entirely but at the cost of added complexity. That's a usability discussion for another day.
+
 ## Reflections
 
 What started as a simple undo feature led to a redesign of the entire move mechanism. The group structure didn't just give us undo – it gave us deferred execution, batch application, and a clean separation between intent and action.
@@ -328,4 +353,42 @@ The key insight was that `compose` with eager reduction serves as a single, univ
 The reduction algorithm – tracing states and collapsing cycles – is the engine that makes all of this work. It's what lets us concatenate two lists of moves and trust that the result is correct, minimal, and ready to execute.
 
 Whether this is "better" than a naive undo stack is debatable in terms of lines of code. But as a coding kata, it delivered exactly what I was after: a chance to see how a mathematical structure can shape a program's architecture, and how constraints (like the group axioms) can simplify design by eliminating the need for ad-hoc bookkeeping.
+
+## What the group axioms buy us
+
+Let's revisit the four group axioms and see what each one contributed to the final design:
+
+1. **Inverse element** – the existence of an inverse for every element is what makes undo possible. For every sequence of moves there exists a sequence that reverses it exactly. Undo isn't a special feature bolted on after the fact – it's a structural guarantee.
+
+2. **Closure** – the composition of any two elements produces another element in the same set. In practical terms this means that no matter what sequence of moves and undos we perform, we always end up with a valid, reduced list of moves. There is no operation that can put us in a state from which we can't recover.
+
+3. **Associativity** – `(a · b) · c = a · (b · c)`. We can regroup and reorder the way we compose operations and arrive at the same end result. This is what lets us treat the pending list as a single value that we compose with, rather than tracking the precise order in which the user issued commands.
+
+4. **Identity element** – the empty list `[]` gives us a clean representation of "nothing has happened." It's the starting state, it's the result of undoing everything, and it composes with any element without changing it. A trivial case, but one that eliminates null checks and edge cases throughout the code.
+
+These aren't just abstract properties we satisfied as an exercise. They are guarantees about the program's behavior that hold by construction.
+
+## Beyond the tool
+
+There's another property worth noting. The reduced list of moves is plain data – a list of `(name, src, dst)` tuples. It's serializable. We can write it to a file and resume later. We can send it to another machine to execute. We can store it as an audit log of what changed and where. The computation and its result are fully separated from the side effects, and the result is a portable, inspectable artifact.
+
+This matters beyond a small file-sorting utility. Any program whose core operations can be cast as a group gains the same structural guarantees: reversibility, safe composition, and a clean identity. These properties don't need to be tested case by case – they follow from the algebra. In more complex systems, that amounts to a formal argument about correctness, one that holds regardless of how many operations are composed or in what order.
+
+The group axioms aren't just a mathematical curiosity. They're a design tool – one that, when it fits, can replace ad-hoc bookkeeping with provable properties.
+
+## Real world applications
+
+In reality, many problems that need to model composable, reversible transformations have a group – or a group-like structure – hiding inside them, whether the authors recognize it or not.
+
+**Database migrations** that are lossless in both directions form a group – sequences of up/down migrations compose and reduce to a known state, and rollback is algebraically safe (in practice, destructive migrations like dropping a column break invertibility, so the full group property rarely holds).
+
+**Geometry and maps** – translations, rotations, reflections, panning, and zooming are invertible transformations that compose associatively, and 3D engines, GIS systems, and map renderers rely on this group structure every time they multiply transformation matrices.
+
+**Cryptography** is built directly on group theory – elliptic curve groups, modular arithmetic under addition, and other algebraic structures provide the foundation for security guarantees, where operations are easy to compose but hard to invert without a key.
+
+**Accounting and ledgers** – the net balance at any point is a group-like snapshot (transactions compose, every entry has a correcting inverse, the identity is a zero-value entry), but the ledger itself is an append-only log of side effects where order matters and history is never deleted – a reversal is recorded as a new correcting entry, not by erasing the original.
+
+**Puzzle state spaces** – the Rubik's cube is the classic example, where each twist is a group element, composition is performing twists in sequence, and solving means factoring a scrambled state into known move sequences.
+
+These examples span different domains, but the pattern is the same: composable, reversible transformations over a well-defined set. Wherever that pattern appears, a group or a group-like structure can formalize the guarantees that programmers otherwise enforce through convention, testing, and hope.
 
