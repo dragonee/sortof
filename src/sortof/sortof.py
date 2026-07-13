@@ -4,6 +4,7 @@ Clean up some files.
 
 Usage:
     sortof [options] PATH DESTINATION [PATTERN]
+    sortof --resume [<id>]
 
 Options:
     -h, --help              Display this message.
@@ -12,6 +13,7 @@ Options:
     -s TYPE, --sort TYPE    Sort by TYPE: added (default), modified, created, name.
     --asc                   Sort in ascending order.
     --desc                  Sort in descending order.
+    --resume                Resume a session; without <id>, pick from the last 5.
 
 PATTERN is an optional case-insensitive fnmatch glob (e.g. '*.jpg') that
 restricts which entries are shown.
@@ -25,12 +27,17 @@ from Foundation import NSURL, NSURLAddedToDirectoryDateKey
 from collections import deque
 
 import fnmatch
+import os
 import re
 import subprocess
+import time
 
 from .moves import Move, compose, invert, perform
 from .previews import print_preview, decorate_choices_with_media_player, play_media
 from .ui import Choice, ask_for_choices, input_until_valid
+from .resume import (
+    new_uuid, save_state, delete_state, list_states, find_state,
+)
 
 VERSION="1.0"
 
@@ -101,10 +108,10 @@ def sort_entries(entries, sort_type, reverse=None):
     return sorted(entries, key=key, reverse=reverse)
 
 
-def clean_loop(path, destination, min_size=0, sort_type='added', reverse=None, pattern=None):
-    p = Path(path)
-
-    dest = Path(destination)
+def clean_loop(state, persist):
+    p = Path(state["path"])
+    dest = Path(state["destination"])
+    min_size = state["min_size"]
 
     move_choices = [
         Choice("!", "Abort the operation")
@@ -118,19 +125,28 @@ def clean_loop(path, destination, min_size=0, sort_type='added', reverse=None, p
             Choice(subdest.name)
         )
 
-    entries = p.iterdir()
-    if pattern:
-        pat = pattern.lower()
-        entries = (e for e in entries if fnmatch.fnmatchcase(e.name.lower(), pat))
-    entries = deque(sort_entries(entries, sort_type, reverse=reverse))
+    entries = deque(p / name for name in state["queue"])
+    pending = [Move(m["name"], Path(m["src"]), Path(m["dst"])) for m in state["pending"]]
 
-    pending = []
+    def save(current=None):
+        # `current` is popped from `entries` while being decided; put it back
+        # at the front of the snapshot so a resume re-shows it.
+        queue = ([current] if current is not None else []) + list(entries)
+        state["queue"] = [e.name for e in queue]
+        state["pending"] = [
+            {"name": m.name, "src": str(m.src), "dst": str(m.dst)} for m in pending
+        ]
+        persist(state)
+
+    current = None
 
     try:
         while entries:
             subpath = entries.popleft()
+            current = subpath
 
             if min_size and path_size(subpath) < min_size:
+                current = None
                 continue
 
             print_preview(subpath)
@@ -193,16 +209,27 @@ def clean_loop(path, destination, min_size=0, sort_type='added', reverse=None, p
                     print(Fore.YELLOW + "  undone: {} -> {} ({} pending)".format(
                         target.name, target.dst.name, len(pending)
                     ) + Style.RESET_ALL)
-                    break
+                    # Stay on the current item; the undone entry is now queued
+                    # next. (A `break` here would drop the current item.)
+                    continue
 
                 if response == "apply":
                     perform(pending)
                     print(Fore.YELLOW + "  applied {} move(s)".format(len(pending)) + Style.RESET_ALL)
                     pending = []
+                    save(current)
                     continue
+
+            current = None
 
     except (KeyboardInterrupt, EOFError):
         print("")
+
+    # An item interrupted mid-decision is still popped; re-queue it so a
+    # resume picks up exactly where we left off.
+    if current is not None:
+        entries.appendleft(current)
+        current = None
 
     if pending:
         print("{} pending move(s):".format(len(pending)))
@@ -211,20 +238,25 @@ def clean_loop(path, destination, min_size=0, sort_type='added', reverse=None, p
         try:
             response, _ = ask_for_choices([
                 Choice("apply", "Apply pending moves"),
+                Choice("keep", "Keep them pending for --resume"),
                 Choice("discard", "Discard pending moves"),
             ])
             if response == "apply":
                 perform(pending)
                 print("Applied {} move(s).".format(len(pending)))
+                pending = []
+            elif response == "discard":
+                # Return the sources to the queue so they aren't lost from a
+                # resumed session; the user can revisit them.
+                entries.extendleft(reversed([m.src / m.name for m in pending]))
+                pending = []
         except (KeyboardInterrupt, EOFError):
             print("")
 
+    save()
 
-def main():
-    init()
 
-    arguments = docopt(__doc__, version=VERSION)
-
+def build_state(arguments):
     min_size = parse_size(arguments['--size']) if arguments['--size'] else 0
     sort_type = parse_sort(arguments['--sort']) if arguments['--sort'] else 'added'
 
@@ -234,16 +266,152 @@ def main():
     elif arguments['--desc']:
         reverse = True
 
+    p = Path(arguments['PATH'])
+    dest = Path(arguments['DESTINATION'])
+    pattern = arguments['PATTERN']
+
+    entries = p.iterdir()
+    if pattern:
+        pat = pattern.lower()
+        entries = (e for e in entries if fnmatch.fnmatchcase(e.name.lower(), pat))
+    entries = sort_entries(entries, sort_type, reverse=reverse)
+
+    now = time.time()
+    return {
+        "uuid": new_uuid(),
+        "cwd": os.getcwd(),
+        "path": str(p),
+        "destination": str(dest),
+        "sort_type": sort_type,
+        "reverse": reverse,
+        "min_size": min_size,
+        "pattern": pattern,
+        "queue": [e.name for e in entries],
+        "pending": [],
+        "created_at": now,
+        "updated_at": now,
+    }
+
+
+def time_ago(ts):
+    if not ts:
+        return "?"
+    delta = time.time() - ts
+    if delta < 60:
+        return "just now"
+    if delta < 3600:
+        return "{}m ago".format(int(delta // 60))
+    if delta < 86400:
+        return "{}h ago".format(int(delta // 3600))
+    return "{}d ago".format(int(delta // 86400))
+
+
+def describe_state(state):
+    return "{}  ·  {} left, {} pending  ·  {}  ·  {}".format(
+        state.get("path", "?"),
+        len(state.get("queue", [])),
+        len(state.get("pending", [])),
+        time_ago(state.get("updated_at")),
+        state.get("uuid", "")[:8],
+    )
+
+
+def pick_state(states):
+    print("Resume which session? (last {})".format(len(states)))
+    for i, state in enumerate(states, 1):
+        print("  {}. {}".format(i, describe_state(state)))
+
+    while True:
+        try:
+            answer = input("Pick [1-{}] or q: ".format(len(states))).strip().lower()
+        except (KeyboardInterrupt, EOFError):
+            print("")
+            return None
+
+        if answer in ('q', ''):
+            return None
+        if answer.isdigit() and 1 <= int(answer) <= len(states):
+            return states[int(answer) - 1]
+
+        print("Enter a number 1-{} or q.".format(len(states)))
+
+
+def prepare_resume(state):
+    """Drop queue/pending entries whose files are gone, then announce."""
+    p = Path(state["path"])
+    if not p.is_dir():
+        print("Source path no longer exists: {}".format(p))
+        return None
+
+    present = {e.name for e in p.iterdir()}
+
+    original_queue = state.get("queue", [])
+    state["queue"] = [name for name in original_queue if name in present]
+
+    original_pending = state.get("pending", [])
+    state["pending"] = [
+        m for m in original_pending if (Path(m["src"]) / m["name"]).exists()
+    ]
+
+    dropped_queue = len(original_queue) - len(state["queue"])
+    dropped_pending = len(original_pending) - len(state["pending"])
+
+    print(Fore.CYAN + "Resuming {}  ({} left, {} pending)".format(
+        state.get("uuid", "")[:8], len(state["queue"]), len(state["pending"])
+    ) + Style.RESET_ALL)
+    if dropped_queue or dropped_pending:
+        print(Fore.LIGHTBLACK_EX + "  ({} queued / {} pending no longer present)".format(
+            dropped_queue, dropped_pending
+        ) + Style.RESET_ALL)
+
+    return state
+
+
+def resolve_resume(session_id):
+    if session_id:
+        state, error = find_state(session_id)
+        if error:
+            print(error)
+            return None
+        return prepare_resume(state)
+
+    states = list_states(limit=5)
+    if not states:
+        print("No resumable sessions for this directory.")
+        return None
+
+    state = pick_state(states)
+    if state is None:
+        return None
+    return prepare_resume(state)
+
+
+def persist(state):
+    # A finished session (nothing queued, nothing pending) leaves no file.
+    if not state["queue"] and not state["pending"]:
+        delete_state(state)
+    else:
+        save_state(state)
+
+
+def main():
+    init()
+
+    arguments = docopt(__doc__, version=VERSION)
+
+    if arguments['--resume']:
+        state = resolve_resume(arguments['<id>'])
+        if state is None:
+            return
+    else:
+        state = build_state(arguments)
+
     try:
-        clean_loop(
-            arguments['PATH'], arguments['DESTINATION'],
-            min_size=min_size, sort_type=sort_type, reverse=reverse,
-            pattern=arguments['PATTERN'],
-        )
+        clean_loop(state, persist)
     except (KeyboardInterrupt, EOFError):
         print("")
 
-    p = Path(arguments['PATH'])
+    p = Path(state["path"])
     print("{} files left in {}".format(sum(1 for _ in p.iterdir()), p))
 
 

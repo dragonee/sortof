@@ -66,6 +66,9 @@ def ask_for_choices(choices, case_sensitive=True, read="", default=None):
         if s == '' and default:
             return (default, '')
 
+        if s == '':
+            continue
+
         for choice in choices:
             if match(s[0], choice.name[0]):
                 return (choice.name, s[1:])
